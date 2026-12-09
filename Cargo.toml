@@ -1,0 +1,23 @@
+[package]
+name = "dprint-plugin-bn-json"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/cataclysmbn/dprint-plugin-bn-json"
+description = "Formats Cataclysm: Bright Nights .json data files like its json_formatter."
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+wasm = ["dprint-core/wasm"]
+
+[dependencies]
+dprint-core = { version = "0.80.8", default-features = false }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
