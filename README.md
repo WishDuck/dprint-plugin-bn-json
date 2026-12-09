@@ -7,9 +7,9 @@ A [dprint](https://dprint.dev) Wasm plugin that formats Cataclysm: Bright Nights
 - `.jsonc` files: the plugin formats them with [dprint-plugin-json](https://github.com/dprint/dprint-plugin-json)
   0.28.3, the same as the stock dprint JSON plugin.
 
-[Try it in the dprint playground](https://dprint.dev/playground/#code/NobwRALgngDgpmAXGA4gUQHJoEoEkDCYANGAJYAmSYATgPYDGA1sWAHYCGAtgouAM4RqVOkzABfEgDMANuwDmfJMDAAVbAEEAIjgD66gGoB5XJrABdEnQDuixMoB09lo-NizAKCA/config/N4KABGBEAuBOCGBLANogdgcwMIHsC2e8AzpAFxTzIDu8AniSAL4hA/plugin/BYFxAcGcC4HpYMYEMRIQGwJ6QLYCMA7AOgHMBLEYAVzyLIHtYATcAJzIJAFpx0ryCXQlwBWkegVjoUAU0ghYvfhyIB3JLiA/ext/json).
-It loads the newest release from GitHub Pages with `"trailingCommas": "always"`, as in [Use](#use). Select `.json` or
-`.jsonc` in the file extension list to format the same text both ways.
+[Try it in the dprint playground](https://dprint.dev/playground/#code/NobwRALgngDgpmAXGA4gUQHJoEoEkDCYANGAJYAmSYATgPYDGA1sWAHYCGAtgouAM4RqVOkzABfEgDMANuwDmfJMDAAVbAEEAIjgD66gGoB5XJrABdEnQDuixMoB09lo-NizAKCA/config/N4KABGBEAuBOCGBLANogdgcwMIHsC2e8AzpAFxTzIDu8AniSAL4hA/plugin/BYFxAcGcC4HpfAGwK4HMCWA7SA6AJuAE5Yj4CmAbrAMYCGIt1iAnpALYBGmsXAtAFaQA9pl6J6ZSKQDutdkA/ext/json).
+It loads the newest release from plugins.dprint.dev with `"trailingCommas": "always"`, as in [Use](#use). Select `.json`
+or `.jsonc` in the file extension list to format the same text both ways.
 
 ## Performance
 
