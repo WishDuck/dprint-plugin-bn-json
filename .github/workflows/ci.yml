@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo fmt --check
+      - run: cargo test
+      - name: Format the data of Cataclysm-BN v0.13.0
+        run: |
+          mkdir bn
+          curl -sSfL https://github.com/cataclysmbn/Cataclysm-BN/archive/refs/tags/v0.13.0.tar.gz |
+            tar -xz -C bn --strip-components=1 Cataclysm-BN-0.13.0/data
+          BN_DATA=bn/data cargo test --release --test bn_data -- --include-ignored --nocapture
+      - run: cargo build --release --target wasm32-unknown-unknown --features wasm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin
+          path: target/wasm32-unknown-unknown/release/dprint_plugin_bn_json.wasm

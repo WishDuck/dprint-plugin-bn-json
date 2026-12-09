@@ -1,0 +1,57 @@
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      bn_ref:
+        description: Cataclysm-BN ref whose json_formatter and data to use
+        default: main
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bench:
+    runs-on: ubuntu-26.04
+    container: ghcr.io/cataclysmbn/cataclysm-bn-ci:ubuntu-24.04-llvm22
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: cataclysmbn/Cataclysm-BN
+          ref: ${{ inputs.bn_ref }}
+          path: bn
+      - name: Build json_formatter
+        working-directory: bn
+        run: |
+          cmake -S . -B out/jf -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 \
+            -DJSON_FORMAT=ON -DCATA_FORMAT_TARGETS=OFF -DTESTS=OFF -DTILES=OFF -DCURSES=OFF \
+            -DSOUND=OFF -DLANGUAGES=none -DLUA_DOCS_ON_BUILD=OFF > /dev/null
+          cmake --build out/jf --target json_formatter > /dev/null
+      - name: Build plugin
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target wasm32-unknown-unknown
+          . "$HOME/.cargo/env"
+          cargo build -q --release --target wasm32-unknown-unknown --features wasm
+      - name: Install dprint and hyperfine
+        run: |
+          curl -sSfL -o /tmp/dprint.zip https://github.com/dprint/dprint/releases/download/0.66.3/dprint-x86_64-unknown-linux-gnu.zip
+          unzip -q -o /tmp/dprint.zip -d /usr/local/bin
+          curl -sSfL https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz |
+            tar -xz -C /usr/local/bin --strip-components=1 hyperfine-v2.0.0-x86_64-unknown-linux-musl/hyperfine
+          dprint --version
+          hyperfine --version
+      - name: Compare and time
+        working-directory: bn
+        run: |
+          ../bench.sh out/jf/tools/format/json_formatter \
+            ../target/wasm32-unknown-unknown/release/dprint_plugin_bn_json.wasm \
+            --warmup 1 --runs 20 --export-markdown "$GITHUB_WORKSPACE/results.md" \
+            --export-json "$GITHUB_WORKSPACE/results.json"
+          cat "$GITHUB_WORKSPACE/results.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results.*
