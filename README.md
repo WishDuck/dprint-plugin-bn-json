@@ -16,17 +16,17 @@ same text both ways.
 Both formatters write the same bytes for all 2935 `.json` files in `data/` of Cataclysm-BN
 [v0.13.0](https://github.com/cataclysmbn/Cataclysm-BN/releases/tag/v0.13.0) (without `data/names`), as committed and
 as minified copies. [hyperfine](https://github.com/sharkdp/hyperfine) 2.0.0 timed 20 runs of each command on the
-files as committed, on a GitHub-hosted `ubuntu-26.04` runner with 4 CPUs
-([run](https://github.com/cataclysmbn/dprint-plugin-bn-json/actions/runs/48220566791)). The first row runs
+files as committed, with plugin v0.2.0 on a GitHub-hosted `ubuntu-26.04` runner with 4 CPUs
+([run](https://github.com/cataclysmbn/dprint-plugin-bn-json/actions/runs/48230629770)). The first row runs
 `json_formatter` once per file, like `build-scripts/format-json.sh`.
 
 | Command | Mean Wall Time [s] | Change | Factor |
 |:---|---:|---:|:---|
-| `json_formatter, one process per file` | 5.200 ± 0.044 |  |  |
-| `json_formatter, 4 processes` | 1.782 ± 0.016 | -65.7% | (2.9x faster) |
-| `dprint, 1 thread` | 0.301 ± 0.006 | -94.2% | (17.3x faster) |
-| `dprint, 4 threads` | 0.150 ± 0.003 | -97.1% | (34.6x faster) |
-| `dprint, 4 threads, empty plugin cache` | 0.209 ± 0.003 | -96.0% | (24.9x faster) |
+| `json_formatter, one process per file` | 6.978 ± 0.062 |  |  |
+| `json_formatter, 4 processes` | 2.314 ± 0.017 | -66.8% | (3.0x faster) |
+| `dprint, 1 thread` | 0.423 ± 0.006 | -93.9% | (16.5x faster) |
+| `dprint, 4 threads` | 0.208 ± 0.004 | -97.0% | (33.5x faster) |
+| `dprint, 4 threads, empty plugin cache` | 0.378 ± 0.003 | -94.6% | (18.5x faster) |
 
 ## Formatting rules
 
