@@ -25,3 +25,32 @@ jobs:
           url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/plugin.wasm"
           printf 'Add to the `plugins` of `dprint.json`:\n\n```\n%s@%s\n```\n' "$url" "$sum" > notes.md
           gh release create "$TAG" plugin.wasm --title "$TAG" --notes-file notes.md
+
+  # The dprint playground fetches plugins from the browser. GitHub Pages sends CORS headers and
+  # release downloads do not, so Pages serves plugin.wasm of every release at /<tag>/plugin.wasm,
+  # and of the newest release at /latest/plugin.wasm.
+  pages:
+    needs: release
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Collect plugin.wasm of every release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in $(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName'); do
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern plugin.wasm --dir "site/$tag"
+          done
+          mkdir site/latest
+          cp "site/$GITHUB_REF_NAME/plugin.wasm" site/latest/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -24,6 +24,30 @@ enum Value<'a> {
     Literal(&'a [u8]),
 }
 
+/// A file to format, with the dprint-plugin-json options and memory for a `.jsonc` file.
+pub struct File<'a> {
+    pub path: &'a std::path::Path,
+    pub bytes: &'a [u8],
+    pub jsonc_config: &'a dprint_plugin_json::configuration::Configuration,
+    pub jsonc_memory: &'a dprint_plugin_json::FormatMemory,
+}
+
+/// Formats a `.jsonc` file with dprint-plugin-json, and any other file like json_formatter.
+/// Returns `None` when the file is already formatted.
+pub fn format_file(file: File) -> Result<Option<Vec<u8>>, String> {
+    if file.path.extension().is_some_and(|ext| ext == "jsonc") {
+        return dprint_plugin_json::format_bytes(
+            file.path,
+            file.bytes,
+            file.jsonc_config,
+            file.jsonc_memory,
+        )
+        .map_err(|error| error.to_string());
+    }
+    let formatted = format_bytes(file.bytes)?;
+    Ok((formatted != file.bytes).then_some(formatted))
+}
+
 /// Returns `text` formatted, or an error with the line and column of the first syntax error.
 pub fn format_bytes(text: &[u8]) -> Result<Vec<u8>, String> {
     let mut parser = Parser { text, pos: 0 };
@@ -396,10 +420,36 @@ impl Formatter {
 
 #[cfg(test)]
 mod tests {
-    use super::format_bytes;
+    use super::{File, format_bytes, format_file};
+    use dprint_plugin_json::FormatMemory;
+    use dprint_plugin_json::configuration::ConfigurationBuilder;
+    use std::path::Path;
 
     fn format(text: &str) -> String {
         String::from_utf8(format_bytes(text.as_bytes()).unwrap()).unwrap()
+    }
+
+    /// The same text with a comment: dprint-plugin-json formats it as `a.jsonc` and keeps the
+    /// comment, and the json_formatter rules reject it as `a.json`.
+    #[test]
+    fn formats_jsonc_with_dprint_plugin_json_and_json_like_json_formatter() {
+        let text = b"// note\n{\"a\":[1,2]}";
+        let config = ConfigurationBuilder::new().build();
+        let memory = FormatMemory::default();
+        let format_as = |path: &str| {
+            format_file(File {
+                path: Path::new(path),
+                bytes: text,
+                jsonc_config: &config,
+                jsonc_memory: &memory,
+            })
+        };
+        assert_eq!(
+            format_as("a.jsonc").unwrap().as_deref(),
+            Some(&b"// note\n{ \"a\": [1, 2] }\n"[..])
+        );
+        let error = format_as("a.json").unwrap_err();
+        assert!(error.contains("rename the file to .jsonc"), "{error}");
     }
 
     /// The top level and its children wrap, short nested values stay on one line, and an empty

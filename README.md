@@ -1,8 +1,15 @@
 # dprint-plugin-bn-json
 
-A [dprint](https://dprint.dev) Wasm plugin that formats Cataclysm: Bright Nights `.json` data files. Its output is
-byte for byte the same as the output of
-[`tools/format/json_formatter`](https://github.com/cataclysmbn/Cataclysm-BN/tree/main/tools/format).
+A [dprint](https://dprint.dev) Wasm plugin that formats Cataclysm: Bright Nights data files.
+
+- `.json` files: the output is byte for byte the same as the output of
+  [`tools/format/json_formatter`](https://github.com/cataclysmbn/Cataclysm-BN/tree/main/tools/format).
+- `.jsonc` files: the plugin formats them with [dprint-plugin-json](https://github.com/dprint/dprint-plugin-json)
+  0.28.3, the same as the stock dprint JSON plugin.
+
+[Try it in the dprint playground](https://dprint.dev/playground/#code/NobwRALgngDgpmAXGA4gUQHJoEoEkDCYANGAJYAmSYATgPYDGA1sWAHYCGAtgouAM4RqVOkzABfEgDMANuwDmfJMDAAVbAEEAIjgD66gGoB5XJrABdEnQDuixMoB09lo-NizAKCA/plugin/BYFxAcGcC4HpYMYEMRIQGwJ6QLYCMA7AOgHMBLEYAVzyLIHtYATcAJzIJAFpx0ryCXQlwBWkegVjoUAU0ghYvfhyIB3JLiA/ext/json).
+It loads the newest release from GitHub Pages. Select `.json` or `.jsonc` in the file extension list to format the
+same text both ways.
 
 ## Performance
 
@@ -46,12 +53,16 @@ Add the plugin to `dprint.json` in a Cataclysm-BN checkout. Each
 
 ```json
 {
-  "includes": ["data/**/*.json"],
-  "plugins": ["https://github.com/cataclysmbn/dprint-plugin-bn-json/releases/download/v0.1.0/plugin.wasm@<sha256>"]
+  "bnJson": {
+    "trailingCommas": "always"
+  },
+  "includes": ["data/**/*.json", "data/**/*.jsonc"],
+  "plugins": ["https://github.com/cataclysmbn/dprint-plugin-bn-json/releases/download/v0.2.0/plugin.wasm@<sha256>"]
 }
 ```
 
-The plugin has no options. Its configuration key is `bnJson`.
+The options under `bnJson` are the [options of dprint-plugin-json](https://dprint.dev/plugins/json/config/). They
+apply only to `.jsonc` files. `.json` files have no options.
 
 To build the plugin from source:
 
@@ -84,4 +95,5 @@ summary.
 
 ## License
 
-[AGPL-3.0-only](LICENSE)
+[AGPL-3.0-only](LICENSE). The plugin includes dprint-plugin-json, which is under the
+[MIT license](licenses/dprint-plugin-json.txt).
