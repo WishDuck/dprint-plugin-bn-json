@@ -2,7 +2,7 @@
 
 [dprint](https://dprint.dev) plugin for [BN](https://github.com/cataclysmbn/Cataclysm-BN/) JSON files
 
-[Try it in the dprint playground](https://dprint.dev/playground/#code/NobwRALgngDgpmAXGA4gUQHJoEoEkDCYANGAJYAmSYATgPYDGA1sWAHYCGAtgouAM4RqVOkzABfEgDMANuwDmfJMDAAVbAEEAIjgD66gGoB5XJrABdEnQDuixMoB09lo-NizAKCA/config/N4KABGBEAuBOCGBLANogdgcwMIHsC2e8AzpAFxTzIDu8AniSAL4hA/plugin/BYFxAcGcC4HpfAGwK4HMCWA7SA6AJuAE5Yj4CmAbrAMYCGIt1iAnpALYBGmsXAtAFaQA9pl6J6ZSKQDutdkA/ext/json)
+[Try it in the dprint playground](https://cataclysmbn.github.io/dprint-plugin-bn-json/)
 
 ## Usage
 
