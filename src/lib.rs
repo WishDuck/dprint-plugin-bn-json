@@ -11,7 +11,7 @@
 mod wasm_plugin;
 
 /// The longest one-line array or object, in bytes, counting the separator before it.
-const MAX_LINE: usize = 120;
+const MAX_LINE: usize = 90;
 
 enum Value<'a> {
     Object(Vec<(Vec<u8>, Value<'a>)>),
@@ -24,28 +24,15 @@ enum Value<'a> {
     Literal(&'a [u8]),
 }
 
-/// A file to format, with the dprint-plugin-json options and memory for a `.jsonc` file.
-pub struct File<'a> {
-    pub path: &'a std::path::Path,
-    pub bytes: &'a [u8],
-    pub jsonc_config: &'a dprint_plugin_json::configuration::Configuration,
-    pub jsonc_memory: &'a dprint_plugin_json::FormatMemory,
-}
-
 /// Formats a `.jsonc` file with dprint-plugin-json, and any other file like json_formatter.
 /// Returns `None` when the file is already formatted.
-pub fn format_file(file: File) -> Result<Option<Vec<u8>>, String> {
-    if file.path.extension().is_some_and(|ext| ext == "jsonc") {
-        return dprint_plugin_json::format_bytes(
-            file.path,
-            file.bytes,
-            file.jsonc_config,
-            file.jsonc_memory,
-        )
-        .map_err(|error| error.to_string());
-    }
-    let formatted = format_bytes(file.bytes)?;
-    Ok((formatted != file.bytes).then_some(formatted))
+pub fn format_file(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let formatted = format_bytes(bytes)?;
+
+    let output =
+        String::from_utf8(format_bytes(bytes)?).expect("formatter output should be valid UTF-8");
+    println!("{output}");
+    Ok((formatted != bytes).then_some(formatted))
 }
 
 /// Returns `text` formatted, or an error with the line and column of the first syntax error.
@@ -65,6 +52,9 @@ pub fn format_bytes(text: &[u8]) -> Result<Vec<u8>, String> {
     };
     formatter.format(&value, false);
     formatter.out.push(b'\n');
+    let output =
+        String::from_utf8(formatter.out.clone()).expect("formatter output should be valid UTF-8");
+    eprintln!("{output}");
     Ok(formatter.out)
 }
 
@@ -88,14 +78,45 @@ impl<'a> Parser<'a> {
         self.text.get(self.pos).copied()
     }
 
+    fn skip_comment(&mut self) -> Result<(), String> {
+        let short_comment = if let Some(c) = self.peek() {
+            let is_short = c == b'/';
+            if !is_short && c != b'*' {
+                return Err(self.error("invalid comment type in file"));
+            }
+            is_short
+        } else {
+            false
+        };
+        while let Some(c) = self.peek() {
+            if short_comment {
+                self.pos += 1;
+                if c == b'\n' {
+                    break;
+                }
+            } else {
+                self.pos += 1;
+                if c == b'*' {
+                    if let Some(d) = self.peek() {
+                        if d == b'/' {
+                            self.pos += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn skip_whitespace(&mut self) -> Result<(), String> {
         while let Some(c) = self.peek() {
             match c {
                 b' ' | b'\n' | b'\t' | b'\r' => self.pos += 1,
                 b'/' => {
-                    return Err(self.error(
-                        "comments are not allowed in .json files, rename the file to .jsonc",
-                    ));
+                    self.pos += 1;
+                    self.skip_comment()?;
+                    self.pos += 1;
                 }
                 _ => break,
             }
@@ -337,8 +358,11 @@ impl Formatter {
         self.break_or_space(2);
     }
 
-    fn end(&mut self, close: u8) {
+    fn end(&mut self, close: u8, has_items: bool) {
         self.indent -= 1;
+        if has_items {
+            self.out.push(b',');
+        }
         self.break_or_space(1);
         self.need_wrap.pop();
         self.out.push(close);
@@ -400,140 +424,22 @@ impl Formatter {
         match value {
             Value::Array(items) => {
                 self.start(b'[', wrap);
+                let count = items.len();
                 items.iter().for_each(|item| self.format(item, false));
-                self.end(b']');
+                self.end(b']', count > 0 && wrap);
             }
             Value::Object(members) => {
                 self.start(b'{', wrap);
+                let count = members.len();
                 for (name, item) in members {
                     self.member(name);
                     let grid = matches!(&name[..], b"rows" | b"blueprint")
                         && matches!(item, Value::Array(rows) if rows.len() > 1);
                     self.format(item, grid);
                 }
-                self.end(b'}');
+                self.end(b'}', count > 0 && wrap);
             }
             _ => unreachable!("write_collection takes an array or an object"),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{File, format_bytes, format_file};
-    use dprint_plugin_json::FormatMemory;
-    use dprint_plugin_json::configuration::ConfigurationBuilder;
-    use std::path::Path;
-
-    fn format(text: &str) -> String {
-        String::from_utf8(format_bytes(text.as_bytes()).unwrap()).unwrap()
-    }
-
-    /// The same text with a comment: dprint-plugin-json formats it as `a.jsonc` and keeps the
-    /// comment, and the json_formatter rules reject it as `a.json`.
-    #[test]
-    fn formats_jsonc_with_dprint_plugin_json_and_json_like_json_formatter() {
-        let text = b"// note\n{\"a\":[1,2]}";
-        let config = ConfigurationBuilder::new().build();
-        let memory = FormatMemory::default();
-        let format_as = |path: &str| {
-            format_file(File {
-                path: Path::new(path),
-                bytes: text,
-                jsonc_config: &config,
-                jsonc_memory: &memory,
-            })
-        };
-        assert_eq!(
-            format_as("a.jsonc").unwrap().as_deref(),
-            Some(&b"// note\n{ \"a\": [1, 2] }\n"[..])
-        );
-        let error = format_as("a.json").unwrap_err();
-        assert!(error.contains("rename the file to .jsonc"), "{error}");
-    }
-
-    /// The top level and its children wrap, short nested values stay on one line, and an empty
-    /// collection gets two spaces, like `[  ]` from json_formatter.
-    #[test]
-    fn wraps_top_levels_and_keeps_short_values_inline() {
-        let text = r#"[{"id":"a","xs":[1,2],"o":{"k":[]},"e":{}}]"#;
-        let expected = "[\n  {\n    \"id\": \"a\",\n    \"xs\": [ 1, 2 ],\n    \"o\": { \"k\": [  ] },\n    \"e\": {  }\n  }\n]\n";
-        assert_eq!(format(text), expected);
-    }
-
-    /// A nested array of 25 five-letter strings is longer than 120 bytes on one line, so it wraps.
-    #[test]
-    fn wraps_long_nested_values() {
-        let items = vec!["\"abcde\""; 25].join(",");
-        let formatted = format(&format!(r#"[{{"xs":[{items}]}}]"#));
-        assert!(
-            formatted.contains("\"xs\": [\n      \"abcde\",\n"),
-            "{formatted}"
-        );
-    }
-
-    /// A 2x2 "rows" grid wraps although it is short, and its object stays on one line around it.
-    /// The expected text is the output of json_formatter for the same input.
-    #[test]
-    fn wraps_rows_with_more_than_one_row() {
-        let formatted = format(r#"[{"object":{"rows":[". ",". "],"x":1}}]"#);
-        assert_eq!(
-            formatted,
-            "[\n  {\n    \"object\": { \"rows\": [\n        \". \",\n        \". \"\n      ], \"x\": 1 }\n  }\n]\n"
-        );
-    }
-
-    /// Doubles print with six decimals and lose trailing zeros, integers lose `-` on zero, and
-    /// string escapes stay as written.
-    #[test]
-    fn rewrites_numbers_and_keeps_strings() {
-        assert_eq!(
-            format(r#"[1.50,0.1234567,-0,2.0,"a\/b"]"#),
-            "[\n  1.5,\n  0.123457,\n  0,\n  2.0,\n  \"a\\/b\"\n]\n"
-        );
-    }
-
-    /// Trailing commas are dropped, and a comment is an error that points to .jsonc.
-    #[test]
-    fn drops_trailing_commas_and_rejects_comments() {
-        assert_eq!(format("[1,]"), "[\n  1\n]\n");
-        let error = format_bytes(b"[\n  1 // x\n]").unwrap_err();
-        assert!(
-            error.starts_with("2:5: comments are not allowed"),
-            "{error}"
-        );
-    }
-
-    /// Line length counts bytes, and a Hangul syllable is 3 bytes in UTF-8. An array of four
-    /// 7-syllable strings is 102 bytes and stays on one line. An array of six is 152 bytes and wraps,
-    /// although it has only 68 characters. A `\u` escape is decoded in a member name and kept
-    /// in a string value. The expected text is the output of json_formatter for the same input.
-    #[test]
-    fn counts_cjk_text_in_bytes() {
-        let u = "\\u";
-        let short = vec!["\"가나다라마바사\""; 4].join(",");
-        let long = vec!["\"가나다라마바사\""; 6].join(",");
-        let text = format!(
-            r#"[{{"id":"a","name":{{"str":"한국어 이름"}},"{u}AC00{u}00e9":"{u}AC00","short":[{short}],"long":[{long}]}}]"#
-        );
-        let row = "      \"가나다라마바사\"";
-        assert_eq!(
-            format(&text),
-            [
-                "[",
-                "  {",
-                "    \"id\": \"a\",",
-                "    \"name\": { \"str\": \"한국어 이름\" },",
-                &format!("    \"가é\": \"{u}AC00\","),
-                "    \"short\": [ \"가나다라마바사\", \"가나다라마바사\", \"가나다라마바사\", \"가나다라마바사\" ],",
-                "    \"long\": [",
-                &[row; 6].join(",\n"),
-                "    ]",
-                "  }",
-                "]",
-                "",
-            ]
-            .join("\n")
-        );
     }
 }

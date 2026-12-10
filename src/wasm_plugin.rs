@@ -1,33 +1,38 @@
-use dprint_core::configuration::{ConfigKeyMap, GlobalConfiguration};
+use dprint_core::configuration::ConfigKeyMap;
+use dprint_core::configuration::GlobalConfiguration;
+use dprint_core::configuration::get_unknown_property_diagnostics;
 use dprint_core::generate_plugin_code;
-use dprint_core::plugins::{
-    CheckConfigUpdatesMessage, ConfigChange, FileMatchingInfo, FormatError, FormatResult,
-    PluginInfo, PluginResolveConfigurationResult, SyncFormatRequest, SyncHostFormatRequest,
-    SyncPluginHandler,
-};
-use dprint_plugin_json::FormatMemory;
-use dprint_plugin_json::configuration::{Configuration, resolve_config};
+use dprint_core::plugins::CheckConfigUpdatesMessage;
+use dprint_core::plugins::ConfigChange;
+use dprint_core::plugins::FileMatchingInfo;
+use dprint_core::plugins::FormatError;
+use dprint_core::plugins::FormatResult;
+use dprint_core::plugins::PluginInfo;
+use dprint_core::plugins::PluginResolveConfigurationResult;
+use dprint_core::plugins::SyncFormatRequest;
+use dprint_core::plugins::SyncHostFormatRequest;
+use dprint_core::plugins::SyncPluginHandler;
+use serde::Serialize;
 
-/// The version of dprint-plugin-json that formats `.jsonc` files, for its configuration schema.
-const JSON_PLUGIN_VERSION: &str = "0.28.3";
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Configuration;
+pub struct DuckBNJsonPluginHandler;
 
-/// Formats `.json` files like json_formatter, and `.jsonc` files with dprint-plugin-json.
-#[derive(Default)]
-struct BnJsonPluginHandler {
-    memory: FormatMemory,
-}
-
-impl SyncPluginHandler<Configuration> for BnJsonPluginHandler {
-    /// Takes the options of dprint-plugin-json. Only `.jsonc` files use them.
+impl SyncPluginHandler<Configuration> for DuckBNJsonPluginHandler {
     fn resolve_config(
         &mut self,
         config: ConfigKeyMap,
-        global_config: &GlobalConfiguration,
+        _global_config: &GlobalConfiguration,
     ) -> PluginResolveConfigurationResult<Configuration> {
-        let config = resolve_config(config, global_config);
+        let config = config;
+        let mut diagnostics = Vec::new();
+
+        diagnostics.extend(get_unknown_property_diagnostics(config));
+
         PluginResolveConfigurationResult {
-            config: config.config,
-            diagnostics: config.diagnostics,
+            config: Configuration {},
+            diagnostics,
             file_matching: FileMatchingInfo {
                 file_extensions: vec!["json".to_string(), "jsonc".to_string()],
                 file_names: vec![],
@@ -40,11 +45,9 @@ impl SyncPluginHandler<Configuration> for BnJsonPluginHandler {
         PluginInfo {
             name: env!("CARGO_PKG_NAME").to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
-            config_key: "bnJson".to_string(),
-            help_url: "https://github.com/cataclysmbn/dprint-plugin-bn-json".to_string(),
-            config_schema_url: format!(
-                "https://plugins.dprint.dev/dprint/dprint-plugin-json/{JSON_PLUGIN_VERSION}/schema.json"
-            ),
+            config_key: "DuckBNJson".to_string(),
+            help_url: "".to_string(),
+            config_schema_url: "".to_string(),
             update_url: None,
             supports_range_formatting: false,
             skip_stable_format: false,
@@ -52,11 +55,7 @@ impl SyncPluginHandler<Configuration> for BnJsonPluginHandler {
     }
 
     fn license_text(&mut self) -> String {
-        format!(
-            "{}\n\ndprint-plugin-json, which formats .jsonc files:\n\n{}",
-            include_str!("../LICENSE"),
-            include_str!("../licenses/dprint-plugin-json.txt")
-        )
+        include_str!("../LICENSE").to_string()
     }
 
     fn check_config_updates(
@@ -71,14 +70,8 @@ impl SyncPluginHandler<Configuration> for BnJsonPluginHandler {
         request: SyncFormatRequest<Configuration>,
         _: impl FnMut(SyncHostFormatRequest) -> FormatResult,
     ) -> FormatResult {
-        crate::format_file(crate::File {
-            path: request.file_path,
-            bytes: &request.file_bytes,
-            jsonc_config: request.config,
-            jsonc_memory: &self.memory,
-        })
-        .map_err(FormatError::new)
+        crate::format_file(&request.file_bytes).map_err(FormatError::new)
     }
 }
 
-generate_plugin_code!(BnJsonPluginHandler, BnJsonPluginHandler::default());
+generate_plugin_code!(DuckBNJsonPluginHandler, DuckBNJsonPluginHandler);
