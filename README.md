@@ -10,16 +10,13 @@ add to `dprint.json`:
 
 ```json
 {
-  "bnJson": {
-    "trailingCommas": "always"
-  },
+  "DuckBNJson": { },
   "includes": ["data/**/*.json", "data/**/*.jsonc"],
-  "plugins": ["https://github.com/cataclysmbn/dprint-plugin-bn-json/releases/download/v0.2.0/plugin.wasm@<sha256>"] // SHA from https://github.com/cataclysmbn/dprint-plugin-bn-json/releases
+  "plugins": ["https://github.com/WishDuck/dprint-plugin-bn-json/releases/download/v0.2.0/plugin.wasm@<sha256>"] // SHA from https://github.com/WishDuck/dprint-plugin-bn-json/releases
 }
 ```
 
-- `.json` will be formatted identical to [`json_formatter`](https://github.com/cataclysmbn/Cataclysm-BN/tree/main/tools/format) byte-for-byte
-- `.jsonc` will be formatted with [dprint-plugin-json](https://github.com/dprint/dprint-plugin-json)
+- `.json` and `.jsonc` will be formatted closely identical to [`json_formatter`](https://github.com/cataclysmbn/Cataclysm-BN/tree/main/tools/format)
 
 ## Benchmark
 
