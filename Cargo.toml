@@ -15,6 +15,7 @@ wasm = ["dprint-core/wasm"]
 
 [dependencies]
 dprint-core = { version = "0.80.8", default-features = false }
+pretty_assertions = "1.4.1"
 serde = "1.0.230"
 
 [profile.release]

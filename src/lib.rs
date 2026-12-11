@@ -1,21 +1,29 @@
-//! Formats Cataclysm: Bright Nights `.json` data files byte for byte like its `tools/format/json_formatter`.
-//!
-//! The layout rules come from `JsonOut` in `src/json.cpp` and `format()` in `tools/format/format.cpp` of
-//! <https://github.com/cataclysmbn/Cataclysm-BN>:
-//! - The top-level value and its direct children always wrap.
-//! - Deeper arrays and objects stay on one line when that line is at most 120 bytes long.
-//! - `"rows"` and `"blueprint"` arrays with more than one element always wrap.
-//! - Strings keep their escapes. Member names and numbers are written again from their values.
-
 #[cfg(feature = "wasm")]
 mod wasm_plugin;
 
 /// The longest one-line array or object, in bytes, counting the separator before it.
 const MAX_LINE: usize = 90;
 
+struct Node<'a> {
+    leading: Vec<&'a [u8]>,
+    value: Value<'a>,
+}
+
+struct Entry<'a, T> {
+    item: T,
+    after: Vec<&'a [u8]>,
+}
+
+struct Member<'a> {
+    leading: Vec<&'a [u8]>,
+    name: Vec<u8>,
+    before_colon: Vec<&'a [u8]>,
+    value: Node<'a>,
+}
+
 enum Value<'a> {
-    Object(Vec<(Vec<u8>, Value<'a>)>),
-    Array(Vec<Value<'a>>),
+    Object(Vec<Entry<'a, Member<'a>>>, Vec<&'a [u8]>),
+    Array(Vec<Entry<'a, Node<'a>>>, Vec<&'a [u8]>),
     /// A string token with its quotes and escapes, as written.
     String(&'a [u8]),
     /// A number already written in the output form.
@@ -28,18 +36,18 @@ enum Value<'a> {
 /// Returns `None` when the file is already formatted.
 pub fn format_file(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let formatted = format_bytes(bytes)?;
-
-    let output =
-        String::from_utf8(format_bytes(bytes)?).expect("formatter output should be valid UTF-8");
-    println!("{output}");
     Ok((formatted != bytes).then_some(formatted))
 }
 
 /// Returns `text` formatted, or an error with the line and column of the first syntax error.
 pub fn format_bytes(text: &[u8]) -> Result<Vec<u8>, String> {
     let mut parser = Parser { text, pos: 0 };
-    let value = parser.value()?;
-    parser.skip_whitespace()?;
+    std::str::from_utf8(text).map_err(|e| {
+        parser.pos = e.valid_up_to();
+        parser.error("invalid UTF-8")
+    })?;
+    let root = parser.value()?;
+    let trailing = parser.trivia()?;
     if parser.pos != text.len() {
         return Err(parser.error("expected the end of the file"));
     }
@@ -50,11 +58,11 @@ pub fn format_bytes(text: &[u8]) -> Result<Vec<u8>, String> {
         need_separator: false,
         need_wrap: Vec::new(),
     };
-    formatter.format(&value, false);
+    formatter.comments(&root.leading);
+    formatter.format(&root.value, false);
+    formatter.need_separator = false; // A document has no comma after its root value.
     formatter.out.push(b'\n');
-    let output =
-        String::from_utf8(formatter.out.clone()).expect("formatter output should be valid UTF-8");
-    eprintln!("{output}");
+    formatter.comments(&trailing);
     Ok(formatter.out)
 }
 
@@ -78,83 +86,68 @@ impl<'a> Parser<'a> {
         self.text.get(self.pos).copied()
     }
 
-    fn skip_comment(&mut self) -> Result<(), String> {
-        let short_comment = if let Some(c) = self.peek() {
-            let is_short = c == b'/';
-            if !is_short && c != b'*' {
-                return Err(self.error("invalid comment type in file"));
-            }
-            is_short
-        } else {
-            false
-        };
-        while let Some(c) = self.peek() {
-            if short_comment {
+    fn comment(&mut self) -> Result<&'a [u8], String> {
+        let start = self.pos;
+        self.pos += 1;
+        match self.peek() {
+            Some(b'/') => {
                 self.pos += 1;
-                if c == b'\n' {
-                    break;
+                while !matches!(self.peek(), None | Some(b'\n' | b'\r')) {
+                    self.pos += 1;
                 }
-            } else {
+            }
+            Some(b'*') => {
                 self.pos += 1;
-                if c == b'*' {
-                    if let Some(d) = self.peek() {
-                        if d == b'/' {
-                            self.pos += 1;
-                            break;
-                        }
+                loop {
+                    if self.pos + 1 >= self.text.len() {
+                        return Err(self.error("unterminated block comment"));
                     }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn skip_whitespace(&mut self) -> Result<(), String> {
-        while let Some(c) = self.peek() {
-            match c {
-                b' ' | b'\n' | b'\t' | b'\r' => self.pos += 1,
-                b'/' => {
-                    self.pos += 1;
-                    self.skip_comment()?;
+                    if &self.text[self.pos..self.pos + 2] == b"*/" {
+                        self.pos += 2;
+                        break;
+                    }
                     self.pos += 1;
                 }
-                _ => break,
+            }
+            _ => return Err(self.error("invalid comment type in file")),
+        }
+        Ok(&self.text[start..self.pos])
+    }
+
+    /// Skips whitespace, retaining comments for the formatter.
+    fn trivia(&mut self) -> Result<Vec<&'a [u8]>, String> {
+        let mut comments = Vec::new();
+        loop {
+            match self.peek() {
+                Some(b' ' | b'\n' | b'\t' | b'\r') => self.pos += 1,
+                Some(b'/') => comments.push(self.comment()?),
+                _ => return Ok(comments),
             }
         }
-        Ok(())
     }
 
-    /// Skips whitespace, then consumes `close` and returns true when it comes next.
-    fn at_end(&mut self, close: u8) -> Result<bool, String> {
-        self.skip_whitespace()?;
-        if self.peek() == Some(close) {
-            self.pos += 1;
-            return Ok(true);
-        }
-        Ok(false)
-    }
-
-    fn separator(&mut self, close: u8) -> Result<bool, String> {
-        self.skip_whitespace()?;
+    /// Consumes `close` or a comma; comments before the delimiter stay with the last item.
+    fn separator(&mut self, close: u8) -> Result<(bool, Vec<&'a [u8]>), String> {
+        let after = self.trivia()?;
         match self.peek() {
             Some(b',') => {
                 self.pos += 1;
-                self.at_end(close)
+                Ok((false, after))
             }
             Some(c) if c == close => {
                 self.pos += 1;
-                Ok(true)
+                Ok((true, after))
             }
             _ => Err(self.error(&format!("expected ',' or '{}'", close as char))),
         }
     }
 
-    fn value(&mut self) -> Result<Value<'a>, String> {
-        self.skip_whitespace()?;
-        match self.peek() {
-            Some(b'{') => self.object(),
-            Some(b'[') => self.array(),
-            Some(b'"') => Ok(Value::String(self.string()?)),
+    fn value(&mut self) -> Result<Node<'a>, String> {
+        let leading = self.trivia()?;
+        let value = match self.peek() {
+            Some(b'{') => self.object()?,
+            Some(b'[') => self.array()?,
+            Some(b'"') => Value::String(self.string()?),
             Some(b'-' | b'0'..=b'9') => {
                 let start = self.pos;
                 while matches!(
@@ -163,58 +156,76 @@ impl<'a> Parser<'a> {
                 ) {
                     self.pos += 1;
                 }
-                let number = format_number(&self.text[start..self.pos]);
-                number
-                    .map(Value::Number)
-                    .ok_or_else(|| self.error("invalid number"))
+                Value::Number(
+                    format_number(&self.text[start..self.pos])
+                        .ok_or_else(|| self.error("invalid number"))?,
+                )
             }
             _ => {
                 let rest = &self.text[self.pos..];
                 let literal = [&b"true"[..], b"false", b"null"]
                     .into_iter()
-                    .find(|word| rest.starts_with(word));
-                let literal = literal.ok_or_else(|| self.error("expected a value"))?;
+                    .find(|word| rest.starts_with(word))
+                    .ok_or_else(|| self.error("expected a value"))?;
                 self.pos += literal.len();
-                Ok(Value::Literal(literal))
+                Value::Literal(literal)
             }
-        }
+        };
+        Ok(Node { leading, value })
     }
 
     fn array(&mut self) -> Result<Value<'a>, String> {
         self.pos += 1;
         let mut items = Vec::new();
-        if !self.at_end(b']')? {
-            loop {
-                items.push(self.value()?);
-                if self.separator(b']')? {
-                    break;
-                }
+        loop {
+            let leading = self.trivia()?;
+            if self.peek() == Some(b']') {
+                self.pos += 1;
+                return Ok(Value::Array(items, leading));
+            }
+            let mut item = self.value()?;
+            item.leading = leading;
+            let (end, after) = self.separator(b']')?;
+            items.push(Entry { item, after });
+            if end {
+                return Ok(Value::Array(items, Vec::new()));
             }
         }
-        Ok(Value::Array(items))
     }
 
     fn object(&mut self) -> Result<Value<'a>, String> {
         self.pos += 1;
         let mut members = Vec::new();
-        if !self.at_end(b'}')? {
-            loop {
-                if self.peek() != Some(b'"') {
-                    return Err(self.error("expected a member name"));
-                }
-                let name = unescape(self.string()?);
-                self.skip_whitespace()?;
-                if self.peek() != Some(b':') {
-                    return Err(self.error("expected ':'"));
-                }
+        loop {
+            let leading = self.trivia()?;
+            if self.peek() == Some(b'}') {
                 self.pos += 1;
-                members.push((name, self.value()?));
-                if self.separator(b'}')? {
-                    break;
-                }
+                return Ok(Value::Object(members, leading));
+            }
+            if self.peek() != Some(b'"') {
+                return Err(self.error("expected a member name"));
+            }
+            let name = unescape(self.string()?);
+            let before_colon = self.trivia()?;
+            if self.peek() != Some(b':') {
+                return Err(self.error("expected ':'"));
+            }
+            self.pos += 1;
+            let value = self.value()?;
+            let (end, after) = self.separator(b'}')?;
+            members.push(Entry {
+                item: Member {
+                    leading,
+                    name,
+                    before_colon,
+                    value,
+                },
+                after,
+            });
+            if end {
+                return Ok(Value::Object(members, Vec::new()));
             }
         }
-        Ok(Value::Object(members))
     }
 
     /// Returns the string token at the cursor, with its quotes.
@@ -347,6 +358,8 @@ impl Formatter {
             self.out.push(b',');
             self.break_or_space(2);
             self.need_separator = false;
+        } else if self.out.ends_with(b"\n") {
+            self.out.resize(self.out.len() + self.indent * 2, b' ');
         }
     }
 
@@ -363,7 +376,11 @@ impl Formatter {
         if has_items {
             self.out.push(b',');
         }
-        self.break_or_space(1);
+        if self.out.ends_with(b"\n") {
+            self.out.resize(self.out.len() + self.indent * 2, b' ');
+        } else {
+            self.break_or_space(1);
+        }
         self.need_wrap.pop();
         self.out.push(close);
         self.need_separator = true;
@@ -373,6 +390,27 @@ impl Formatter {
         self.write_separator();
         self.out.extend_from_slice(text);
         self.need_separator = true;
+    }
+
+    /// Comments force the containing collection to wrap; each occupies its own line.
+    fn comments(&mut self, comments: &[&[u8]]) {
+        if !comments.is_empty() && self.out.ends_with(b" ") {
+            while self.out.last() == Some(&b' ') {
+                self.out.pop();
+            }
+        }
+        for &text in comments {
+            if self.need_separator {
+                self.out.push(b',');
+                self.need_separator = false;
+            }
+            if !self.out.is_empty() && !self.out.ends_with(b"\n") {
+                self.out.push(b'\n');
+            }
+            self.out.resize(self.out.len() + self.indent * 2, b' ');
+            self.out.extend_from_slice(text);
+            self.out.push(b'\n');
+        }
     }
 
     /// Writes a member name like `JsonOut::member`.
@@ -398,16 +436,41 @@ impl Formatter {
     fn format(&mut self, value: &Value, force_wrap: bool) {
         self.depth += 1;
         match value {
-            Value::Object(_) | Value::Array(_) => self.collection(value, force_wrap),
+            Value::Object(..) | Value::Array(..) => self.collection(value, force_wrap),
             Value::String(text) | Value::Literal(text) => self.scalar(text),
             Value::Number(text) => self.scalar(text),
         }
         self.depth -= 1;
     }
 
+    fn has_comments(value: &Value) -> bool {
+        match value {
+            Value::Array(items, trailing) => {
+                !trailing.is_empty()
+                    || items.iter().any(|entry| {
+                        !entry.item.leading.is_empty()
+                            || !entry.after.is_empty()
+                            || Self::has_comments(&entry.item.value)
+                    })
+            }
+            Value::Object(members, trailing) => {
+                !trailing.is_empty()
+                    || members.iter().any(|entry| {
+                        let m = &entry.item;
+                        !m.leading.is_empty()
+                            || !m.before_colon.is_empty()
+                            || !m.value.leading.is_empty()
+                            || !entry.after.is_empty()
+                            || Self::has_comments(&m.value.value)
+                    })
+            }
+            _ => false,
+        }
+    }
+
     /// Writes an array or object on one line, and again wrapped when that line is too long.
     fn collection(&mut self, value: &Value, force_wrap: bool) {
-        if self.depth > 1 && !force_wrap {
+        if self.depth > 1 && !force_wrap && !Self::has_comments(value) {
             let start = self.out.len();
             let need_separator = self.need_separator;
             self.write_collection(value, false);
@@ -422,22 +485,47 @@ impl Formatter {
 
     fn write_collection(&mut self, value: &Value, wrap: bool) {
         match value {
-            Value::Array(items) => {
+            Value::Array(items, trailing) => {
                 self.start(b'[', wrap);
-                let count = items.len();
-                items.iter().for_each(|item| self.format(item, false));
-                self.end(b']', count > 0 && wrap);
-            }
-            Value::Object(members) => {
-                self.start(b'{', wrap);
-                let count = members.len();
-                for (name, item) in members {
-                    self.member(name);
-                    let grid = matches!(&name[..], b"rows" | b"blueprint")
-                        && matches!(item, Value::Array(rows) if rows.len() > 1);
-                    self.format(item, grid);
+                for entry in items {
+                    self.comments(&entry.item.leading);
+                    self.format(&entry.item.value, false);
+                    self.comments(&entry.after);
                 }
-                self.end(b'}', count > 0 && wrap);
+                self.comments(trailing);
+                self.end(
+                    b']',
+                    wrap && trailing.is_empty() && items.last().is_some_and(|e| e.after.is_empty()),
+                );
+            }
+            Value::Object(members, trailing) => {
+                self.start(b'{', wrap);
+                for entry in members {
+                    let m = &entry.item;
+                    self.comments(&m.leading);
+                    self.member(&m.name);
+                    if !m.before_colon.is_empty() {
+                        self.out.truncate(self.out.len() - 2); // Remove ": " for comments before the colon.
+                        self.need_separator = false;
+                        self.comments(&m.before_colon);
+                        self.out.resize(self.out.len() + self.indent * 2, b' ');
+                        self.out.extend_from_slice(b": ");
+                    }
+                    if !m.value.leading.is_empty() {
+                        self.comments(&m.value.leading);
+                        self.out.resize(self.out.len() + self.indent * 2, b' ');
+                    }
+                    let grid = matches!(&m.name[..], b"rows" | b"blueprint")
+                        && matches!(&m.value.value, Value::Array(rows, _) if rows.len() > 1);
+                    self.format(&m.value.value, grid);
+                    self.comments(&entry.after);
+                }
+                self.comments(trailing);
+                self.end(
+                    b'}',
+                    wrap && trailing.is_empty()
+                        && members.last().is_some_and(|e| e.after.is_empty()),
+                );
             }
             _ => unreachable!("write_collection takes an array or an object"),
         }

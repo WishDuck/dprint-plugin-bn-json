@@ -11,7 +11,7 @@ mod tests {
     fn wraps_top_levels_and_keeps_short_values_inline() {
         let text = r#"[{"id":"a","xs":[1,2],"o":{"k":[]},"e":{}}]"#;
         let expected = "[\n  {\n    \"id\": \"a\",\n    \"xs\": [ 1, 2 ],\n    \"o\": { \"k\": [  ] },\n    \"e\": {  },\n  },\n]\n";
-        assert_eq!(format(text), expected);
+        pretty_assertions::assert_eq!(format(text), expected);
     }
 
     /// A nested array of 25 five-letter strings is longer than 120 bytes on one line, so it wraps.
@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn wraps_rows_with_more_than_one_row() {
         let formatted = format(r#"[{"object":{"rows":[". ",". "],"x":1}}]"#);
-        assert_eq!(
+        pretty_assertions::assert_eq!(
             formatted,
             "[\n  {\n    \"object\": { \"rows\": [\n        \". \",\n        \". \",\n      ], \"x\": 1 },\n  },\n]\n"
         );
@@ -40,7 +40,7 @@ mod tests {
     /// string escapes stay as written.
     #[test]
     fn rewrites_numbers_and_keeps_strings() {
-        assert_eq!(
+        pretty_assertions::assert_eq!(
             format(r#"[1.50,0.1234567,-0,2.0,"a\/b",]"#),
             "[\n  1.5,\n  0.123457,\n  0,\n  2.0,\n  \"a\\/b\",\n]\n"
         );
@@ -49,12 +49,34 @@ mod tests {
     /// Trailing commas are added.
     #[test]
     fn adds_trailing_commas() {
-        assert_eq!(format("[1,]"), "[\n  1,\n]\n");
+        pretty_assertions::assert_eq!(format("[1,]"), "[\n  1,\n]\n");
     }
 
     /// Comments are allowed, even in plain .json files
     #[test]
     fn permits_comments() {
-        assert!(format_bytes(b"[\n  1] // x\n]").is_ok());
+        let test1 = r#"
+// Comment here
+[ // Comment here
+    { // Comment here
+        "id": "test_obj", // Comment
+    }, // Comment here
+] // Comment here
+        "#;
+        let test_result = r#"
+// Comment here
+[
+  // Comment here
+  {
+    // Comment here
+    "id": "test_obj",
+    // Comment
+  },
+  // Comment here
+]
+// Comment here
+"#
+        .trim_start_matches('\n');
+        pretty_assertions::assert_str_eq!(format(test1), test_result)
     }
 }
